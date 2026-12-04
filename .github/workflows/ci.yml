@@ -39,3 +39,21 @@ jobs:
           assert 'mx_checks' in data
           print('checks.example.yml is valid YAML')
           "
+
+  factory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - uses: LeonardSchwier/agentic-pdlc@v1
+        with:
+          fix-proof-test-command: python3 -m pytest -q {files}

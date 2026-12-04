@@ -5,7 +5,6 @@ import pytest
 
 import heartbeat
 
-# ── _humanize_age ────────────────────────────────────────────────
 
 @pytest.mark.parametrize("hours,expected", [
     (0.5, "30m"),
@@ -15,8 +14,6 @@ import heartbeat
 def test_humanize_age(hours, expected):
     assert heartbeat._humanize_age(hours) == expected
 
-
-# ── check_http ───────────────────────────────────────────────────
 
 def test_check_http_ok():
     entry = {"name": "Example", "url": "https://example.com"}
@@ -61,8 +58,6 @@ def test_check_http_verify_ssl_false():
     assert get.call_args.kwargs["verify"] is False
 
 
-# ── check_drive ──────────────────────────────────────────────────
-
 def test_check_drive_mounted_and_unlocked(tmp_path):
     entry = {"name": "Data", "mount_point": "/mnt/data", "luks_device": "data-crypt"}
     fake_mounts = "/dev/mapper/data-crypt /mnt/data ext4 rw 0 0\n"
@@ -91,8 +86,6 @@ def test_check_drive_mounted_but_luks_closed():
     assert result["ok"] is False
     assert result["luks_open"] is False
 
-
-# ── check_mx ─────────────────────────────────────────────────────
 
 def _mx_record(host):
     r = MagicMock()
@@ -127,8 +120,6 @@ def test_check_mx_nxdomain():
     assert result["detail"] == "Domain not found (NXDOMAIN)"
 
 
-# ── check_borg ───────────────────────────────────────────────────
-
 def _borg_cfg(**overrides):
     cfg = {
         "name": "Offsite Backup",
@@ -149,6 +140,18 @@ def test_check_borg_fresh_archive():
         result = heartbeat.check_borg(_borg_cfg(), borg_passphrase="secret")
     assert result["ok"] is True
     assert result["last_archive"] == "2026-08-12"
+
+
+def test_check_borg_lists_only_the_last_archive_and_never_runs_borg_check():
+    now = heartbeat.datetime.now(heartbeat.timezone.utc)
+    stdout = json.dumps({"archives": [{"name": "2026-08-12", "time": now.isoformat()}]})
+    proc = MagicMock(returncode=0, stdout=stdout, stderr="")
+    with patch.object(heartbeat.subprocess, "run", return_value=proc) as run:
+        heartbeat.check_borg(_borg_cfg(), borg_passphrase="secret")
+    assert run.call_count == 1
+    command = run.call_args.args[0]
+    assert command[1:5] == ["list", "--json", "--last", "1"]
+    assert "check" not in command
 
 
 def test_check_borg_stale_archive():
@@ -177,8 +180,6 @@ def test_check_borg_command_fails():
     assert "borg list failed" in result["detail"]
 
 
-# ── build_email ──────────────────────────────────────────────────
-
 def test_build_email_all_ok():
     results = [{"name": "Example", "ok": True, "detail": "HTTP 200", "type": "http"}]
     subject, plain, html = heartbeat.build_email("test-host", results, [], [], [])
@@ -193,8 +194,6 @@ def test_build_email_with_failure():
     assert "1 CHECK(S) FAILED" in plain
     assert "❌" in subject
 
-
-# ── load_checks / load_credentials ──────────────────────────────
 
 def test_load_checks_missing_file_exits(tmp_path):
     with pytest.raises(SystemExit):
