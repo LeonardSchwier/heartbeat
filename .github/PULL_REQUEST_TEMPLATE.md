@@ -2,6 +2,10 @@
 
 ## Why
 
+## Evidence
+
+Paste each verification command as a `$ command` line in a fenced block, followed by what it printed.
+
 ## Checklist
 - [ ] `pytest -v` passes
 - [ ] `ruff check .` passes

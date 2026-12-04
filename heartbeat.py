@@ -1,30 +1,4 @@
 #!/usr/bin/env python3
-"""
-heartbeat.py - checks the outages nobody notices.
-
-Not an uptime monitor. Uptime Kuma already does that, better, with a UI.
-This checks the failure modes that stay green in every dashboard:
-  - HTTP endpoints returning non-200 (the boring baseline)
-  - LUKS-encrypted volumes silently unmounted or locked
-  - MX DNS records drifting from what you expect (if this breaks, your
-    whole alerting path dies *silently* - every monitor keeps reporting
-    green because none of them checks whether mail can still reach you)
-  - Borg backup archives going stale
-
-Sends one summary email per run, HTML + plain text, emoji status in the
-subject line so you can triage from a phone's notification preview.
-
-Configuration is split in two, both external to this script:
-  - Credentials (SMTP, Borg passphrase): environment variables, or an
-    INI file as a fallback. See README.md / heartbeat.conf.example.
-  - Checks (endpoints, drives, MX records, backup repo): a YAML file.
-    See checks.example.yml.
-
-    HEARTBEAT_CHECKS=/etc/heartbeat/checks.yml   (default)
-    HEARTBEAT_CONF=/etc/heartbeat/heartbeat.conf (fallback for credentials)
-    HEARTBEAT_LOG=/var/log/heartbeat.log         (default)
-"""
-
 import argparse
 import configparser
 import json
@@ -49,11 +23,6 @@ DEFAULT_CHECKS_FILE = os.environ.get("HEARTBEAT_CHECKS", "/etc/heartbeat/checks.
 DEFAULT_CREDENTIALS_FILE = os.environ.get("HEARTBEAT_CONF", "/etc/heartbeat/heartbeat.conf")
 DEFAULT_LOG_FILE = os.environ.get("HEARTBEAT_LOG", "/var/log/heartbeat.log")
 
-# ─────────────────────────────────────────────
-# CREDENTIALS - environment variables first, INI file as fallback.
-# Never hardcoded, never checked in. See heartbeat.conf.example.
-# ─────────────────────────────────────────────
-
 ENV_PREFIX = "HEARTBEAT_"
 
 
@@ -66,12 +35,6 @@ def _env(*names):
 
 
 def load_credentials(path: str) -> dict:
-    """Loads SMTP + Borg credentials. Env vars win; falls back to an INI file.
-
-    Env vars: HEARTBEAT_SMTP_HOST, HEARTBEAT_SMTP_PORT, HEARTBEAT_SMTP_USER,
-    HEARTBEAT_SMTP_PASSWORD, HEARTBEAT_SMTP_FROM, HEARTBEAT_SMTP_TO
-    (comma-separated), HEARTBEAT_BORG_PASSPHRASE.
-    """
     host = _env("SMTP_HOST")
     if host:
         to_raw = _env("SMTP_TO") or ""
@@ -120,10 +83,6 @@ def load_credentials(path: str) -> dict:
         sys.exit(1)
 
 
-# ─────────────────────────────────────────────
-# CHECKS CONFIG - external YAML file. See checks.example.yml.
-# ─────────────────────────────────────────────
-
 def load_checks(path: str) -> dict:
     try:
         with open(path) as f:
@@ -146,10 +105,6 @@ def load_checks(path: str) -> dict:
     return data
 
 
-# ─────────────────────────────────────────────
-# LOGGING
-# ─────────────────────────────────────────────
-
 def setup_logging(log_file: str) -> logging.Logger:
     handlers = [logging.StreamHandler(sys.stdout)]
     try:
@@ -167,10 +122,6 @@ def setup_logging(log_file: str) -> logging.Logger:
 
 
 log = logging.getLogger("heartbeat")
-
-# ─────────────────────────────────────────────
-# CHECK FUNCTIONS
-# ─────────────────────────────────────────────
 
 def check_http(entry: dict, default_timeout: int = 10) -> dict:
     name = entry["name"]
@@ -290,12 +241,6 @@ def _borg_env(cfg: dict, borg_passphrase: str | None) -> dict | None:
 
 
 def check_borg(cfg: dict, borg_passphrase: str | None) -> dict:
-    """
-    Checks the Borg repo by fetching the last archive only (borg list --last 1).
-    Repo integrity (borg check) is deliberately skipped - on a multi-TB repo over
-    SSH it can take hours. Schedule that separately as its own weekly cron job.
-    Flags as failed if no archive exists or the newest is older than stale_after_hours.
-    """
     name = cfg["name"]
     result = {"name": name, "type": "borg"}
 
@@ -374,10 +319,6 @@ def check_borg(cfg: dict, borg_passphrase: str | None) -> dict:
     return result
 
 
-# ─────────────────────────────────────────────
-# EMAIL BUILDER
-# ─────────────────────────────────────────────
-
 def _row(label: str, detail: str, ok: bool) -> str:
     icon = "✅" if ok else "❌"
     bg = "#f0fdf4" if ok else "#fef2f2"
@@ -392,7 +333,6 @@ def _row(label: str, detail: str, ok: bool) -> str:
 
 
 def _borg_row(r: dict) -> str:
-    """Renders the Borg row with an extra sub-row showing the last archive timestamp."""
     icon = "✅" if r["ok"] else "❌"
     bg = "#f0fdf4" if r["ok"] else "#fef2f2"
     col = "#166534" if r["ok"] else "#991b1b"
@@ -440,7 +380,6 @@ def build_email(host: str, http_results, drive_results, mx_results, borg_results
     status_emoji = "✅" if all_ok else f"❌ {fail_count} issue{'s' if fail_count != 1 else ''}"
     subject = f"{status_emoji} | Heartbeat - {host} | {now_str}"
 
-    # Plain text
     lines = [f"Heartbeat - {host}", f"Run at: {now_str}", ""]
     for section_title, results in [
         ("── HTTP ──────────────────────────", http_results),
@@ -459,7 +398,6 @@ def build_email(host: str, http_results, drive_results, mx_results, borg_results
     lines.append("ALL SYSTEMS OPERATIONAL" if all_ok else f"⚠️  {fail_count} CHECK(S) FAILED")
     plain = "\n".join(lines)
 
-    # HTML
     banner_bg = "#166534" if all_ok else "#991b1b"
     banner_txt = ("✅ ALL SYSTEMS OPERATIONAL" if all_ok
                   else f"❌ {fail_count} CHECK{'S' if fail_count != 1 else ''} FAILED")
@@ -489,10 +427,6 @@ def build_email(host: str, http_results, drive_results, mx_results, borg_results
     return subject, plain, html
 
 
-# ─────────────────────────────────────────────
-# SMTP SENDER
-# ─────────────────────────────────────────────
-
 def send_email(creds: dict, subject: str, plain: str, html: str):
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -509,10 +443,6 @@ def send_email(creds: dict, subject: str, plain: str, html: str):
         s.sendmail(creds["smtp_from"], creds["smtp_to"], msg.as_string())
     log.info("Email sent to %s", creds["smtp_to"])
 
-
-# ─────────────────────────────────────────────
-# MAIN
-# ─────────────────────────────────────────────
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(

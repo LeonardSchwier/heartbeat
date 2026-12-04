@@ -1,0 +1,21 @@
+name: Failure patterns
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  patterns:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: LeonardSchwier/agentic-pdlc/failure-patterns@v1
+        with:
+          token: ${{ secrets.FACTORY_TOKEN || github.token }}
